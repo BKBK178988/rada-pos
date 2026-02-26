@@ -1,0 +1,458 @@
+// Rada POS - SQLite Database Schema
+// Simple and lightweight for local use
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "sqlite"
+  url      = env("DATABASE_URL")
+}
+
+// =============================================
+// SETTINGS - ข้อมูลร้าน
+// =============================================
+
+model Settings {
+  id          String   @id @default(uuid())
+  key         String   @unique
+  value       String   // JSON string
+  category    String   @default("general") // business, payment, printer, notification, security, theme
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+}
+
+// =============================================
+// USERS - ผู้ใช้งาน
+// =============================================
+
+model User {
+  id          String   @id @default(uuid())
+  username    String   @unique
+  password    String
+  pin         String?
+  name        String
+  role        String   @default("cashier") // admin, manager, cashier
+  isActive    Boolean  @default(true)
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  orders      Order[]
+  shifts      Shift[]
+}
+
+// =============================================
+// CATEGORIES - หมวดหมู่สินค้า
+// =============================================
+
+model Category {
+  id          String   @id @default(uuid())
+  name        String
+  nameEn      String?  // English name
+  nameZh      String?  // Chinese name
+  icon        String?
+  color       String?
+  sortOrder   Int      @default(0)
+  isActive    Boolean  @default(true)
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  products    Product[]
+}
+
+// =============================================
+// PRODUCTS - สินค้า
+// =============================================
+
+model Product {
+  id          String   @id @default(uuid())
+  categoryId  String?
+  sku         String?
+  barcode     String?
+  name        String
+  nameEn      String?  // English name
+  nameZh      String?  // Chinese name
+  description String?
+  price       Float    @default(0)
+  cost        Float    @default(0)
+  stock       Int      @default(0)
+  minStock    Int      @default(0)
+  unit        String   @default("ชิ้น")
+  imageUrl    String?
+  isActive    Boolean  @default(true)
+  trackStock  Boolean  @default(true)
+  sortOrder   Int      @default(0)
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  category    Category? @relation(fields: [categoryId], references: [id])
+  orderItems  OrderItem[]
+}
+
+// =============================================
+// ZONES & TABLES - โซนและโต๊ะ
+// =============================================
+
+model Zone {
+  id          String   @id @default(uuid())
+  name        String
+  color       String?
+  sortOrder   Int      @default(0)
+  isActive    Boolean  @default(true)
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  tables      Table[]
+  beacons     Beacon[]
+}
+
+model Table {
+  id          String   @id @default(uuid())
+  zoneId      String?
+  name        String
+  seats       Int      @default(4)
+  status      String   @default("available") // available, occupied, reserved, cleaning
+  sortOrder   Int      @default(0)
+  isActive    Boolean  @default(true)
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  zone        Zone?    @relation(fields: [zoneId], references: [id])
+  orders      Order[]
+  beacons     Beacon[]
+}
+
+// =============================================
+// CUSTOMERS - ลูกค้า
+// =============================================
+
+model Customer {
+  id          String   @id @default(uuid())
+  code        String?  @unique
+  name        String
+  phone       String?
+  email       String?
+  address     String?
+  points      Int      @default(0)
+  totalSpent  Float    @default(0)
+  visitCount  Int      @default(0)
+  membershipTier String @default("normal") // normal, silver, gold, platinum
+  isActive    Boolean  @default(true)
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  orders       Order[]
+  beaconEvents BeaconEvent[]
+}
+
+// =============================================
+// ORDERS - ออเดอร์
+// =============================================
+
+model Order {
+  id           String   @id @default(uuid())
+  orderNumber  String   @unique
+  tableId      String?
+  customerId   String?
+  userId       String?
+  orderType    String   @default("dine_in") // dine_in, takeaway, delivery
+  
+  // Amounts
+  subtotal     Float    @default(0)
+  discount     Float    @default(0)
+  discountType String?  // percent, fixed
+  serviceCharge Float   @default(0)
+  vat          Float    @default(0)
+  total        Float    @default(0)
+  
+  // Payment
+  paymentMethod String? // cash, card, promptpay, transfer
+  paidAmount   Float    @default(0)
+  changeAmount Float    @default(0)
+  
+  // Status
+  status       String   @default("pending") // pending, confirmed, preparing, ready, served, paid, cancelled
+  paidAt       DateTime?
+  
+  // Notes
+  note         String?
+  
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  table        Table?   @relation(fields: [tableId], references: [id])
+  customer     Customer? @relation(fields: [customerId], references: [id])
+  user         User?    @relation(fields: [userId], references: [id])
+  items        OrderItem[]
+  payments     Payment[]
+}
+
+model OrderItem {
+  id          String   @id @default(uuid())
+  orderId     String
+  productId   String?
+  name        String
+  price       Float    @default(0)
+  quantity    Int      @default(1)
+  discount    Float    @default(0)
+  total       Float    @default(0)
+  note        String?
+  status      String   @default("pending") // pending, preparing, ready, served, cancelled
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  order       Order    @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  product     Product? @relation(fields: [productId], references: [id])
+}
+
+// =============================================
+// PAYMENTS - การชำระเงิน
+// =============================================
+
+model Payment {
+  id            String   @id @default(uuid())
+  orderId       String
+  method        String   // cash, card, promptpay, transfer
+  amount        Float
+  reference     String?  // เลขอ้างอิง
+  note          String?
+  createdAt     DateTime @default(now())
+
+  order         Order    @relation(fields: [orderId], references: [id], onDelete: Cascade)
+}
+
+// =============================================
+// SHIFTS - กะการทำงาน
+// =============================================
+
+model Shift {
+  id            String   @id @default(uuid())
+  userId        String
+  startTime     DateTime @default(now())
+  endTime       DateTime?
+  openingCash   Float    @default(0)
+  closingCash   Float?
+  expectedCash  Float?
+  difference    Float?
+  status        String   @default("open") // open, closed
+  note          String?
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+
+  user          User     @relation(fields: [userId], references: [id])
+}
+
+// =============================================
+// EXPENSES - ค่าใช้จ่าย
+// =============================================
+
+model Expense {
+  id          String   @id @default(uuid())
+  category    String
+  description String
+  amount      Float
+  date        DateTime @default(now())
+  reference   String?
+  note        String?
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+}
+
+// =============================================
+// INVENTORY LOG - ประวัติสต็อก
+// =============================================
+
+model InventoryLog {
+  id          String   @id @default(uuid())
+  productId   String
+  type        String   // in, out, adjustment
+  quantity    Int
+  before      Int
+  after       Int
+  reason      String?
+  reference   String?
+  createdAt   DateTime @default(now())
+}
+
+// =============================================
+// DAILY SUMMARY - สรุปยอดรายวัน
+// =============================================
+
+model DailySummary {
+  id              String   @id @default(uuid())
+  date            DateTime @unique
+  totalOrders     Int      @default(0)
+  totalRevenue    Float    @default(0)
+  totalDiscount   Float    @default(0)
+  totalVat        Float    @default(0)
+  netRevenue      Float    @default(0)
+  cashSales       Float    @default(0)
+  cardSales       Float    @default(0)
+  promptpaySales  Float    @default(0)
+  transferSales   Float    @default(0)
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+}
+
+// =============================================
+// BEACONS - ระบบ Beacon
+// =============================================
+
+// Beacon Device - อุปกรณ์ Beacon
+model Beacon {
+  id              String   @id @default(uuid())
+  name            String   // ชื่อ beacon เช่น "Beacon โต๊ะ 1"
+  type            String   @default("ibeacon") // ibeacon, eddystone, both
+  
+  // iBeacon identifiers
+  uuid            String?  // Proximity UUID
+  major           Int?     // Major value
+  minor           Int?     // Minor value
+  
+  // Eddystone identifiers  
+  namespaceId     String?  // Eddystone Namespace ID
+  instanceId      String?  // Eddystone Instance ID
+  eddystoneUrl    String?  // Eddystone-URL
+  
+  // Physical location
+  zoneId          String?  // โซนที่ติดตั้ง
+  tableId         String?  // โต๊ะที่ติดตั้ง (ถ้ามี)
+  locationDesc    String?  // คำอธิบายตำแหน่ง เช่น "ติดผนังด้านซ้าย"
+  
+  // Configuration
+  txPower         Int?     @default(-59) // Transmit power in dBm
+  interval        Int?     @default(100) // Advertising interval in ms
+  batteryLevel    Int?     // Battery percentage
+  
+  // Status
+  isActive        Boolean  @default(true)
+  lastSeen        DateTime?
+  
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+
+  zone            Zone?    @relation(fields: [zoneId], references: [id])
+  table           Table?   @relation(fields: [tableId], references: [id])
+  events          BeaconEvent[]
+  promotions      BeaconPromotion[]
+}
+
+// Beacon Events - เหตุการณ์ที่ตรวจจับได้
+model BeaconEvent {
+  id              String   @id @default(uuid())
+  beaconId        String
+  eventType       String   // enter, exit, dwell, near, far, immediate
+  
+  // Who triggered the event
+  customerId      String?  // ถ้าเป็นลูกค้า
+  userId          String?  // ถ้าเป็นพนักงาน
+  deviceId        String?  // Device identifier (anonymous tracking)
+  
+  // Signal data
+  rssi            Int?     // Received signal strength
+  distance        Float?   // Estimated distance in meters
+  accuracy        Float?   // Distance accuracy
+  
+  // Additional data
+  metadata        String?  // JSON string for extra data
+  
+  createdAt       DateTime @default(now())
+
+  beacon          Beacon   @relation(fields: [beaconId], references: [id], onDelete: Cascade)
+  customer        Customer? @relation(fields: [customerId], references: [id])
+}
+
+// Beacon Promotions - โปรโมชั่นที่ผูกกับ Beacon
+model BeaconPromotion {
+  id              String   @id @default(uuid())
+  beaconId        String
+  
+  // Promotion details
+  title           String
+  titleEn         String?
+  titleZh         String?
+  message         String?
+  messageEn       String?
+  messageZh       String?
+  imageUrl        String?
+  
+  // Trigger configuration
+  triggerType     String   @default("enter") // enter, dwell, near, immediate
+  triggerDistance Float?   @default(2.0) // Distance in meters to trigger
+  dwellTime       Int?     // Seconds to wait before triggering (for dwell type)
+  
+  // Offer details
+  discountType    String?  // percent, fixed, freeItem
+  discountValue   Float?   // ส่วนลด
+  productId       String?  // สินค้าที่ได้รับโปรโมชั่น
+  
+  // Schedule
+  startDate       DateTime?
+  endDate         DateTime?
+  daysOfWeek      String?  // JSON array เช่น "[1,2,3,4,5]" สำหรับวันจันทร์-ศุกร์
+  startTime       String?  // เวลาเริ่ม "09:00"
+  endTime         String?  // เวลาสิ้นสุด "21:00"
+  
+  // Limits
+  maxTriggerPerDay Int?    @default(1) // จำกัดการส่งต่อลูกค้าต่อวัน
+  maxTotalTrigger  Int?    // จำกัดการส่งทั้งหมด
+  triggerCount     Int     @default(0) // จำนวนครั้งที่ triggered
+  
+  // Status
+  isActive        Boolean  @default(true)
+  priority        Int      @default(0) // ลำดับความสำคัญ
+  
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+
+  beacon          Beacon   @relation(fields: [beaconId], references: [id], onDelete: Cascade)
+}
+
+// Staff Location Tracking - ติดตามตำแหน่งพนักงาน
+model StaffLocation {
+  id              String   @id @default(uuid())
+  userId          String
+  beaconId        String?  // Beacon ที่ใกล้ที่สุด
+  zoneId          String?  // โซนปัจจุบัน
+  
+  // Signal data
+  rssi            Int?
+  distance        Float?
+  
+  // Status
+  status          String   @default("active") // active, idle, break, offline
+  lastUpdate      DateTime @default(now())
+  
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+
+  @@unique([userId]) // 1 record per user
+}
+
+// Customer Visit Session - เซสชั่นการเข้าร้านของลูกค้า
+model CustomerVisit {
+  id              String   @id @default(uuid())
+  customerId      String?
+  deviceId        String?  // For anonymous visitors
+  
+  // Visit tracking
+  entryBeaconId   String?  // Beacon ที่ตรวจจับตอนเข้า
+  exitBeaconId    String?  // Beacon ที่ตรวจจับตอนออก
+  currentZoneId   String?  // โซนปัจจุบัน
+  
+  // Timing
+  entryTime       DateTime @default(now())
+  exitTime        DateTime?
+  dwellTime       Int?     // Total dwell time in seconds
+  
+  // Activity
+  zonesVisited    String?  // JSON array of zone IDs visited
+  tablesVisited   String?  // JSON array of table IDs visited
+  
+  // Status
+  status          String   @default("active") // active, completed
+  
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+}
